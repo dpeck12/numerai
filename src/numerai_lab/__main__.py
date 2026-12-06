@@ -29,6 +29,7 @@ def main(argv: list[str] | None = None) -> None:
 
     ref = sub.add_parser("reference", help="score Numerai's benchmark model on the dev dates")
     ref.add_argument("--val-date-step", type=int, default=4)
+    ref.add_argument("--final", action="store_true", help="also score the benchmark on the hold-out")
 
     sub.add_parser("results", help="print the experiment log")
 
@@ -46,7 +47,7 @@ def main(argv: list[str] | None = None) -> None:
                     "corr_max_drawdown", "bmc_mean", "holdout_corr_mean", "seconds")
             print({k: (round(v, 4) if isinstance(v, float) else v) for k, v in row.items() if k in keep})
     elif a.cmd == "reference":
-        row = reference(a.val_date_step)
+        row = reference(a.val_date_step, final=a.final)
         print({k: (round(v, 4) if isinstance(v, float) else v) for k, v in row.items()})
     else:
         if not RESULTS_PATH.exists():

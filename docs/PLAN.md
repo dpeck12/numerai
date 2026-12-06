@@ -98,7 +98,22 @@ Best so far on the dev dates: blend A, 5 seeds, neutralised 1.0, CORR 0.0151, Sh
 
 **Shipping constraint to resolve in Phase 3.** A Classic model upload runs `predict(live_features, live_benchmark_models)` and does not receive Numerai's neutraliser file, so neutralising to the 300 neutraliser columns inside the pickle is not possible as it stands. Options: (a) feature-neutralise inside `predict` using `live_features` (we would need to confirm it recovers most of the gain), or (b) generate predictions on our own machine with `live_neutralizer.parquet` and submit them with `numerapi` (needs API keys, repeated each round). Signals only takes uploaded prediction files anyway, so (b) already applies there.
 
-**What to do next:** pick the candidate (above), score it once on the hold-out with `--final`, then Phase 3 packaging. A second model family (step 4 of the original plan) is now lower priority, since contribution is already positive.
+## Hold-out check (6 Dec 2026)
+
+The candidate (`all` features, every 8th train date, 600 trees, 3 seeds) was scored once on the hold-out: the last 730 days of validation, 27 dates (every 4th week), which no earlier run had scored. Run name `final:all s8 t600 x3` in `results/experiments.csv`.
+
+| | Dev CORR / Sharpe / contribution | Hold-out CORR / Sharpe / max drawdown / contribution |
+|---|---|---|
+| Candidate, not neutralised | 0.0304 / 1.68 / +0.0040 | 0.0225 / 1.30 / 0.033 / +0.0017 |
+| **Candidate, neutralised 1.0** | 0.0350 / 1.67 / +0.0105 | **0.0259 / 1.41 / 0.033 / +0.0069** |
+| Numerai benchmark `lgbm_jupiter_60` | 0.0373 / 1.92 | 0.0311 / 1.70 / 0.003 |
+
+- **It holds up, with less shine.** The neutralised candidate keeps a positive CORR, Sharpe above 1.4 and positive contribution on data it never saw. CORR fell 26% from dev to hold-out (0.0350 to 0.0259); the benchmark fell 17% (0.0373 to 0.0311). So we reach about 83% of the benchmark's CORR on the hold-out, against 94% on dev. The drop is the expected optimism from choosing among about 20 configurations on the dev dates.
+- **Neutralisation still helps** out of sample: CORR +0.0034, contribution +0.0052, Sharpe 1.30 to 1.41, drawdown unchanged.
+- **Wide error bars.** 27 dates with overlapping 60-day targets is a small sample. A naive standard error on the hold-out mean is about 0.0035 (0.0183 / sqrt(27)), and the true one is larger because neighbouring dates overlap. Read the result as "clearly positive, probably 0.02 to 0.03", not as 0.0259.
+- **The hold-out is spent for this candidate.** Do not tune against it again. Further model changes should be judged on live rounds (8 to 12 of them), or on a fresh hold-out made by moving the cut.
+
+**What to do next:** Phase 3 packaging, including the neutraliser constraint above. A second model family (step 4 of the original plan) is lower priority, since contribution is already positive.
 
 ## Phase 2: cheap improvements, in this order
 

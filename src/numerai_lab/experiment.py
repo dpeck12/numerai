@@ -136,7 +136,7 @@ def run(cfg: Config, results_path: Path = RESULTS_PATH) -> list[dict]:
     return rows
 
 
-def reference(val_date_step: int = 4, results_path: Path = RESULTS_PATH) -> dict:
+def reference(val_date_step: int = 4, results_path: Path = RESULTS_PATH, final: bool = False) -> dict:
     """Score Numerai's benchmark model on the same dev dates as our models.
 
     The `validation_example_preds` file is identical to this benchmark (checked
@@ -145,15 +145,18 @@ def reference(val_date_step: int = 4, results_path: Path = RESULTS_PATH) -> dict
     val = data.load_validation([], ["target"], val_date_step)
     train_dates = pd.read_parquet(data.ensure("train.parquet"), columns=["date"])["date"].unique()
     split = make_split(train_dates, val["date"].unique())
-    val = val[val["date"].isin(set(split.dev_dates))]
     val = val.merge(data.load_benchmark(), on=data.KEY_COLUMNS, how="left")
+    dev = val[val["date"].isin(set(split.dev_dates))]
 
     row = {
         "time": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M"),
         "git_commit": _git_commit(),
-        "name": "ref:lgbm_jupiter_60",
+        "name": "ref:lgbm_jupiter_60" + (":holdout" if final else ""),
         "val_date_step": val_date_step,
-        **{f"corr_{k}": v for k, v in summarize(per_date_corr(val, "benchmark")).items()},
+        **{f"corr_{k}": v for k, v in summarize(per_date_corr(dev, "benchmark")).items()},
     }
+    if final:  # the benchmark is not our model, so scoring it on the hold-out costs nothing
+        hold = val[val["date"].isin(set(split.holdout_dates))]
+        row.update({f"holdout_corr_{k}": v for k, v in summarize(per_date_corr(hold, "benchmark")).items()})
     append_result(row, results_path)
     return row
