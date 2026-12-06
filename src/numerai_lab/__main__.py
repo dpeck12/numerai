@@ -23,6 +23,7 @@ def main(argv: list[str] | None = None) -> None:
     r.add_argument("--max-depth", type=int, default=5)
     r.add_argument("--colsample-bytree", type=float, default=0.1)
     r.add_argument("--seed", type=int, default=1)
+    r.add_argument("--neutralize", default="0", help="proportions, comma separated, e.g. 0,0.25,0.5")
     r.add_argument("--final", action="store_true", help="also score the hold-out (use once)")
 
     ref = sub.add_parser("reference", help="score Numerai's benchmark model on the dev dates")
@@ -37,10 +38,12 @@ def main(argv: list[str] | None = None) -> None:
             date_step=a.date_step, val_date_step=a.val_date_step,
             n_estimators=a.n_estimators, learning_rate=a.learning_rate,
             max_depth=a.max_depth, colsample_bytree=a.colsample_bytree,
-            seed=a.seed, final=a.final,
+            seed=a.seed, neutralize=a.neutralize, final=a.final,
         )
-        row = run(cfg)
-        print({k: (round(v, 4) if isinstance(v, float) else v) for k, v in row.items()})
+        for row in run(cfg):
+            keep = ("name", "train_target", "neutralize", "corr_mean", "corr_sharpe",
+                    "corr_max_drawdown", "bmc_mean", "holdout_corr_mean", "seconds")
+            print({k: (round(v, 4) if isinstance(v, float) else v) for k, v in row.items() if k in keep})
     elif a.cmd == "reference":
         row = reference(a.val_date_step)
         print({k: (round(v, 4) if isinstance(v, float) else v) for k, v in row.items()})
@@ -48,7 +51,7 @@ def main(argv: list[str] | None = None) -> None:
         if not RESULTS_PATH.exists():
             print("no results yet")
             return
-        cols = ["name", "features", "train_target", "date_step", "n_estimators",
+        cols = ["name", "features", "neutralize", "date_step", "n_estimators",
                 "corr_mean", "corr_sharpe", "corr_max_drawdown", "bmc_mean", "seconds"]
         df = pd.read_csv(RESULTS_PATH)
         print(df[[c for c in cols if c in df.columns]].round(4).to_string(index=False))

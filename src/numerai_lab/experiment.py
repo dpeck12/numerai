@@ -28,6 +28,7 @@ class Config:
     max_depth: int = 5
     colsample_bytree: float = 0.1
     seed: int = 1
+    neutralize: str = "0"  # proportions to neutralise by, comma separated, e.g. "0,0.25,0.5"
     final: bool = False  # also score the hold-out; use once, for a model you intend to ship
 
 
@@ -61,47 +62,71 @@ def _score_block(df: pd.DataFrame, prefix: str, pred: str = "prediction") -> dic
     return row
 
 
-def run(cfg: Config, results_path: Path = RESULTS_PATH) -> dict:
+def run(cfg: Config, results_path: Path = RESULTS_PATH) -> list[dict]:
+    """Train, then log one row per neutralisation proportion in `cfg.neutralize`."""
     import lightgbm as lgb
 
     start = time.time()
     feats = data.feature_set(cfg.features)
-    targets = sorted({"target", cfg.train_target})
+    train_targets = cfg.train_target.split(",")  # several targets: one model each, rank-averaged
+    targets = sorted({"target", *train_targets})
     train = data.load_train(feats, targets, cfg.date_step)
     val = data.load_validation(feats, ["target"], cfg.val_date_step)
 
     split = make_split(train["date"].unique(), val["date"].unique())
-    model = lgb.LGBMRegressor(
-        n_estimators=cfg.n_estimators,
-        learning_rate=cfg.learning_rate,
-        max_depth=cfg.max_depth,
-        num_leaves=2**cfg.max_depth - 1,
-        colsample_bytree=cfg.colsample_bytree,
-        random_state=cfg.seed,
-        n_jobs=-1,
-        verbose=-1,
-    )
-    model.fit(train[feats], train[cfg.train_target])
-
     val = val[val["date"].isin(set(split.dev_dates) | set(split.holdout_dates))].copy()
-    val["prediction"] = model.predict(val[feats])
+    parts = []
+    for t in train_targets:
+        model = lgb.LGBMRegressor(
+            n_estimators=cfg.n_estimators,
+            learning_rate=cfg.learning_rate,
+            max_depth=cfg.max_depth,
+            num_leaves=2**cfg.max_depth - 1,
+            colsample_bytree=cfg.colsample_bytree,
+            random_state=cfg.seed,
+            n_jobs=-1,
+            verbose=-1,
+        )
+        model.fit(train[feats], train[t])
+        pred = pd.Series(model.predict(val[feats]), index=val.index)
+        parts.append(pred.groupby(val["date"]).rank(pct=True))
+    val["prediction"] = pd.concat(parts, axis=1).mean(axis=1)
     val = val.merge(data.load_benchmark(), on=data.KEY_COLUMNS, how="left")
 
-    dev = val[val["date"].isin(set(split.dev_dates))]
-    row = {
-        "time": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M"),
-        "git_commit": _git_commit(),
-        **asdict(cfg),
-        "train_rows": len(train),
-        "n_features": len(feats),
-        **_score_block(dev, ""),
-    }
-    if cfg.final:
-        hold = val[val["date"].isin(set(split.holdout_dates))]
-        row.update(_score_block(hold, "holdout_"))
-    row["seconds"] = round(time.time() - start, 1)
-    append_result(row, results_path)
-    return row
+    proportions = [float(p) for p in str(cfg.neutralize).split(",")]
+    score_dates = set(split.dev_dates) | (set(split.holdout_dates) if cfg.final else set())
+    neutralizers = None
+    if any(p > 0 for p in proportions):
+        from .neutralize import load_neutralizers
+
+        neutralizers = load_neutralizers(score_dates)
+    base_pred = val["prediction"].copy()
+
+    rows = []
+    for p in proportions:
+        val["prediction"] = base_pred  # always start from the un-neutralised predictions
+        if p > 0:
+            from .neutralize import neutralize_by_date
+
+            val["prediction"] = neutralize_by_date(val, "prediction", neutralizers, p)
+            val["prediction"] = val["prediction"].where(val["date"].isin(score_dates))
+        dev = val[val["date"].isin(set(split.dev_dates))]
+        row = {
+            "time": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M"),
+            "git_commit": _git_commit(),
+            **asdict(cfg),
+            "neutralize": p,
+            "train_rows": len(train),
+            "n_features": len(feats),
+            **_score_block(dev, ""),
+        }
+        if cfg.final:
+            hold = val[val["date"].isin(set(split.holdout_dates))]
+            row.update(_score_block(hold, "holdout_"))
+        row["seconds"] = round(time.time() - start, 1)
+        append_result(row, results_path)
+        rows.append(row)
+    return rows
 
 
 def reference(val_date_step: int = 4, results_path: Path = RESULTS_PATH) -> dict:

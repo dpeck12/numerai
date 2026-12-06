@@ -8,7 +8,8 @@ Experiments for the [Numerai](https://numer.ai) Classic tournament (account `dtp
 |---|---|
 | `hello_numerai.ipynb` | Numerai's "Hello Numerai" starter, ported to the `v6.0` dataset (`numerai_ticker` and `date` instead of `id` and `era`, LightGBM, 90 day embargo). Ran end to end on 6 Dec 2026 with the quick settings below. |
 | `requirements.txt` | Package versions tested on Python 3.12 (includes `pytest`). |
-| `docs/PLAN.md` | Plan for low-compute model improvements. |
+| `docs/PLAN.md` | Plan for low-compute model improvements, with results so far. |
+| `docs/SIGNALS.md` | Numerai Signals: it uses the same data as Classic; how to submit. |
 | `src/numerai_lab/`, `run.py` | Experiment harness (Phase 1): data loading, time split, scoring, results log. |
 | `tests/` | Offline tests for the harness (synthetic data, no downloads). |
 | `results/experiments.csv` | One row per experiment run. |
@@ -18,6 +19,8 @@ Experiments for the [Numerai](https://numer.ai) Classic tournament (account `dtp
 ```
 python run.py reference                       # score Numerai's benchmark on the dev dates
 python run.py run --name my-try --features small --date-step 8 --n-estimators 200
+python run.py run --name blend --train-target target,target_eleven_60   # one model per target, rank-averaged
+python run.py run --name neut --neutralize 0,0.5,1    # one row per neutralisation proportion (about 75 s each)
 python run.py results                         # print the log
 python -m pytest                              # tests
 ```

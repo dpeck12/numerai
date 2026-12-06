@@ -31,6 +31,34 @@ Original plan for this phase:
 - Validation rule: train on dates up to a cutoff, drop 90 days after it (60-day target), score the rest. Hold out the last 2 years untouched until a model is final, so we do not tune to them.
 - Compare every model with the benchmark files (`validation_benchmark_models.parquet`) and `validation_example_preds`.
 
+## Phase 2 results so far (6 Dec 2026, steps 1 and 2)
+
+All runs: 100 `small` features, every 8th training date, 200 trees, scored on the same 71 dev dates, logged in `results/experiments.csv`.
+
+**1. Other targets: no clear gain.** Training on each of 22 other targets, scored against `target`: none beat the default (CORR 0.0102, Sharpe 0.83). Best were `target_eleven_60` (0.0084 / 0.68), `target_sydney_60` (0.0080 / 0.53) and `target_camille_60` (0.0072 / 0.51). 20-day targets were worse (0.0008 to 0.0062).
+
+**Seed noise is as big as these differences.** The same baseline with seeds 1, 2, 3 gave CORR 0.0102, 0.0077, 0.0080 and Sharpe 0.83, 0.60, 0.67. Target blends scored 0.0085 to 0.0113, inside that spread, so none can be called better or worse. Blend D (no default target, five alternatives) scored 0.0085, about the seed average of 0.0086, so alternatives are at least as good as the default on average and are a fair source of diversity. The seed-1 baseline was a lucky draw: treat about 0.0086 and Sharpe 0.70 as the real baseline.
+
+| Run | CORR mean | Sharpe | Max drawdown | Contribution vs benchmark |
+|---|---|---|---|---|
+| baseline, seeds 1 / 2 / 3 | 0.0102 / 0.0077 / 0.0080 | 0.83 / 0.60 / 0.67 | 0.035 / 0.098 / 0.078 | -0.0011 / -0.0027 / -0.0021 |
+| blend A (`target` + `eleven_60`) | 0.0113 | 0.84 | 0.039 | -0.0016 |
+| blend D (5 alternatives, no `target`) | 0.0085 | 0.63 | 0.062 | -0.0023 |
+
+**2. Neutralisation: a real, paired gain.** Same trained model, only the neutralisation changes, so seed noise does not apply:
+
+| Neutralised by | Baseline CORR / Sharpe / contribution / drawdown | Blend A CORR / Sharpe / contribution / drawdown |
+|---|---|---|
+| 0 | 0.0102 / 0.83 / -0.0011 / 0.035 | 0.0113 / 0.84 / -0.0016 / 0.039 |
+| 0.25 | 0.0111 / 0.85 / -0.0008 / 0.035 | not run |
+| 0.5 | 0.0121 / 0.88 / -0.0003 / 0.039 | 0.0128 / 0.88 / -0.0002 / 0.045 |
+| 0.75 | 0.0129 / 0.89 / +0.0002 / 0.046 | not run |
+| 1.0 | 0.0134 / 0.90 / +0.0007 / 0.053 | 0.0138 / 0.91 / +0.0016 / 0.042 |
+
+CORR, Sharpe and contribution rise with the proportion on both models and contribution turns positive. Drawdown does not fall consistently (baseline up, blend A about flat). Cost is about 75 seconds per proportion on 71 dates. Still well below the benchmark (CORR 0.0373).
+
+**What to do next:** keep neutralisation (try 0.5 to 1.0) in every candidate; average several seeds per model to cut the noise; then steps 3 and 4. Only the final candidate gets scored on the hold-out.
+
 ## Phase 2: cheap improvements, in this order
 
 1. **Targets.** Train the same small LightGBM on several of the 24 targets (for example `target_jupiter_60`, `target_factor_neutral_60`, `target_factor_feat_neutral_60`, `target_camille_60`, `target_sydney_60`) and score each against `target`. Average the ranks of the best few. Costs one training per target.
