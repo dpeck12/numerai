@@ -11,7 +11,11 @@ Experiments for the [Numerai](https://numer.ai) Classic tournament (account `dtp
 | `docs/PLAN.md` | Plan for low-compute model improvements, with results so far. |
 | `docs/SIGNALS.md` | Numerai Signals: it uses the same data as Classic; how to submit. |
 | `src/numerai_lab/`, `run.py` | Experiment harness (Phase 1): data loading, time split, scoring, results log. |
-| `tests/` | Offline tests for the harness (synthetic data, no downloads). |
+| `tests/` | Offline tests for the harness and the upload pickle (synthetic data, no downloads). |
+| `build_upload.py`, `requirements-upload.txt` | Trains the shipping model and builds the upload pickle, in an environment that matches Numerai's Python 3.12 runtime. |
+| `scripts/run_numerai_predict.py` | Runs Numerai's own `predict.py` on a pickle; reports time, memory and output checks. |
+| `scripts/score_pickle.py` | Scores a built pickle on the dev validation dates (never the hold-out). |
+| `models/` | `classic_v1.json` records how the pickle was built. The `.pkl` itself is git-ignored. |
 | `results/experiments.csv` | One row per experiment run. |
 
 ## Experiment harness
@@ -24,6 +28,14 @@ python run.py run --name avg --n-seeds 5              # 5 models per target with
 python run.py run --name neut --neutralize 0,0.5,1    # one row per neutralisation proportion (about 75 s each)
 python run.py results                         # print the log
 python -m pytest                              # tests
+```
+
+Build and check an upload (use an environment from `requirements-upload.txt`, Python 3.12):
+
+```
+python build_upload.py --out models/classic_v1.pkl
+python scripts/run_numerai_predict.py --runner <numerai-predict>/predict.py --model models/classic_v1.pkl --live v6.0/live.parquet --benchmarks v6.0/live_benchmark_models.parquet
+python scripts/score_pickle.py --model models/classic_v1.pkl --name ship:classic_v1
 ```
 
 Set `NUMERAI_DATA_DIR` to a folder that holds (or will hold) `v6.0/` so the 3.6 GB of data is downloaded once and not into the repo.

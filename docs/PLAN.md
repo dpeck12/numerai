@@ -131,7 +131,42 @@ A Classic upload only gets `live_features`, so the question was whether neutrali
 - **Not scored on the hold-out.** That is spent for the candidate. A single confirmatory look at one pre-chosen variant (`feat-medium:1`) would be a mild second use; the alternative is to ship and judge on live rounds.
 - Cost is small at predict time: one least-squares solve per date, on about 7,000 rows by 350 columns.
 
-**What to do next:** Phase 3 packaging with feature neutralisation (`medium`, 1.0) inside `predict`. Decide the final training set (candidate used every 8th date; denser costs more). Then test the pickle against Numerai's limits (1 CPU, 4 GB, 10 minutes). A second model family is lower priority, since contribution is already positive.
+## Phase 3: packaging (6 Dec 2026)
+
+`build_upload.py` trains the models and pickles a self-contained `predict(live_features, live_benchmark_models)`: it rank-averages 3 LightGBM models, neutralises to the `medium` features (missing values filled with 2), and returns a `prediction` column in [0, 1] on the input index. Everything `predict` needs is inside the pickle (pickled by value, only numpy, pandas, scipy and lightgbm), because Numerai's runtime does not have this repo.
+
+**Built to match Numerai's runtime.** Numerai's `numerai-predict` repo pins Python 3.12 libraries (`lightgbm 4.5.0`, `pandas 2.3.1`, `numpy 2.1.3`, `scipy 1.16.0`, `cloudpickle 3.1.1`). The model was trained and pickled in an environment with exactly those versions (`requirements-upload.txt`). Re-read that file in the numerai-predict repo before each build.
+
+**Model `classic_v1`:** `all` 1,039 features, every 4th train date (1,082,697 rows), 600 trees, depth 5, learning rate 0.02, `colsample_bytree` 0.1, 3 seeds, `target`, neutralised 1.0 to `medium`. Build time 8 minutes; pickle 6.1 MB. Recorded in `models/classic_v1.json`.
+
+**Checked with Numerai's own `predict.py`** (`scripts/run_numerai_predict.py`, one thread, Numerai's library versions, local files, not their container):
+
+| Check | Result |
+|---|---|
+| Runner accepts the pickle | yes (exit code 0) |
+| Rows / tickers | 7,023 predictions, unique, same tickers as the live file |
+| Missing values / range | none / all within [0, 1] |
+| Wall time, one thread | 6.8 s (limit: 10 minutes) |
+| Peak memory | 0.27 GB (limit: 4 GB) |
+| Live rank correlation with the benchmark | 0.47 (not a copy, not inverted) |
+
+**Scored on the 71 dev dates** (`scripts/score_pickle.py`, calling the pickled `predict` on validation rows; hold-out not touched):
+
+| Model | CORR mean | CORR Sharpe | Max drawdown | Contribution | Contribution Sharpe |
+|---|---|---|---|---|---|
+| `classic_v1` (every 4th date) | **0.0330** | **2.17** | 0.001 | **+0.0122** | 1.25 |
+| same recipe, every 8th date | 0.0308 | 2.15 | 0.000 | +0.0111 | 1.19 |
+| Numerai benchmark | 0.0373 | 1.92 | 0.000 | n/a | n/a |
+
+Training on every 4th date instead of every 8th added about +0.0022 CORR (7%), less than the 16 to 24% seen on weaker models. On the dev dates this beats the benchmark's Sharpe and trails its CORR. Remember the dev optimism: the neutralised file-version candidate fell from 0.0350 on dev to 0.0259 on the hold-out. `classic_v1` itself has not been scored on the hold-out.
+
+**Limits and open points**
+- The model trains on `train.parquet` only (dates to 2018). The validation years 2019 to 2026 are unused for training; adding them would likely help live performance but cannot be validated here.
+- Cost is trivial at predict time; Numerai's real limits are 1 CPU, 4 GB, 10 minutes (docs, model uploads).
+- Upload is a manual step in the Numerai site (model slot, Python 3.12). Which slot to use, and whether to stake, are your decisions.
+- Signals needs an uploaded predictions file, not this pickle: see `docs/SIGNALS.md`.
+
+**What to do next:** upload `classic_v1.pkl`, then judge it on 8 to 12 live rounds. Later options: add the validation years to training, and a second model family for diversity.
 
 ## Phase 2: cheap improvements, in this order
 
