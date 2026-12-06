@@ -24,7 +24,8 @@ def main(argv: list[str] | None = None) -> None:
     r.add_argument("--colsample-bytree", type=float, default=0.1)
     r.add_argument("--seed", type=int, default=1)
     r.add_argument("--n-seeds", type=int, default=1, help="models per target (different seeds), rank-averaged")
-    r.add_argument("--neutralize", default="0", help="proportions, comma separated, e.g. 0,0.25,0.5")
+    r.add_argument("--neutralize", default="0", help="comma separated: a number = neutralise to Numerai's neutraliser file, "
+                        "feat-small|medium|all:P = neutralise to those features, e.g. 0,1,feat-all:1")
     r.add_argument("--final", action="store_true", help="also score the hold-out (use once)")
 
     ref = sub.add_parser("reference", help="score Numerai's benchmark model on the dev dates")

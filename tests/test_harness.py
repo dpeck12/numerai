@@ -4,7 +4,7 @@ import pandas as pd
 import pytest
 
 from numerai_lab.data import thin_dates
-from numerai_lab.experiment import append_result, rank_blend
+from numerai_lab.experiment import append_result, parse_neutralize_spec, rank_blend
 from numerai_lab.folds import make_split
 from numerai_lab.scoring import max_drawdown, per_date_contribution, per_date_corr, summarize
 
@@ -112,6 +112,15 @@ def test_rank_blend_is_unaffected_by_scale_of_each_model():
     dates = pd.Series(["a"] * 5)
     base = pd.Series([0.1, 0.5, 0.3, 0.9, 0.7])
     assert rank_blend([base, base * 1000], dates).equals(rank_blend([base, base], dates))
+
+
+def test_parse_neutralize_spec():
+    assert parse_neutralize_spec("0.5") == ("file", None, 0.5)
+    assert parse_neutralize_spec(" 1 ") == ("file", None, 1.0)
+    assert parse_neutralize_spec("feat-medium:0.75") == ("features", "medium", 0.75)
+    for bad in ("feat-huge:1", "feat-all"):
+        with pytest.raises(ValueError):
+            parse_neutralize_spec(bad)
 
 
 # ---- results log ----

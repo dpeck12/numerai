@@ -113,7 +113,25 @@ The candidate (`all` features, every 8th train date, 600 trees, 3 seeds) was sco
 - **Wide error bars.** 27 dates with overlapping 60-day targets is a small sample. A naive standard error on the hold-out mean is about 0.0035 (0.0183 / sqrt(27)), and the true one is larger because neighbouring dates overlap. Read the result as "clearly positive, probably 0.02 to 0.03", not as 0.0259.
 - **The hold-out is spent for this candidate.** Do not tune against it again. Further model changes should be judged on live rounds (8 to 12 of them), or on a fresh hold-out made by moving the cut.
 
-**What to do next:** Phase 3 packaging, including the neutraliser constraint above. A second model family (step 4 of the original plan) is lower priority, since contribution is already positive.
+## Option 1 test: neutralise to the features (6 Dec 2026)
+
+A Classic upload only gets `live_features`, so the question was whether neutralising to the features inside `predict` keeps the gain from Numerai's neutraliser file. One trained model (the candidate above), six ways of neutralising, scored on the 71 dev dates only (the hold-out was not touched). `feat-X:P` means neutralise by proportion P to the features in set X; missing feature values are filled with 2.
+
+| Neutralisation | CORR mean | CORR Sharpe | Max drawdown | Contribution | Contribution Sharpe |
+|---|---|---|---|---|---|
+| none | 0.0304 | 1.68 | 0.012 | +0.0040 | 0.39 |
+| Numerai file, 1.0 | **0.0350** | 1.67 | 0.014 | +0.0105 | 0.85 |
+| features `all`, 1.0 | 0.0268 | 1.93 | 0.004 | +0.0100 | 1.05 |
+| features `all`, 0.5 | 0.0328 | 1.94 | 0.004 | +0.0068 | 0.74 |
+| **features `medium`, 1.0** | 0.0308 | **2.15** | **0.000** | **+0.0111** | **1.19** |
+| features `small`, 1.0 | 0.0326 | 1.82 | 0.007 | +0.0083 | 0.89 |
+
+- **Option 1 works.** Neutralising to the 350 `medium` features gives contribution +0.0111 (file version +0.0105), a steadier score (Sharpe 2.15 vs 1.67, no drawdown at all on these dates), and about the same CORR as no neutralisation. What it gives up is the file version's extra CORR (0.0308 vs 0.0350).
+- **Which variant.** `medium` at 1.0 has the best Sharpe and contribution here. The variants are close and I picked among four on the dev dates, so the choice between them is within noise; any of `medium` 1.0, `all` 0.5 or `small` 1.0 would be defensible.
+- **Not scored on the hold-out.** That is spent for the candidate. A single confirmatory look at one pre-chosen variant (`feat-medium:1`) would be a mild second use; the alternative is to ship and judge on live rounds.
+- Cost is small at predict time: one least-squares solve per date, on about 7,000 rows by 350 columns.
+
+**What to do next:** Phase 3 packaging with feature neutralisation (`medium`, 1.0) inside `predict`. Decide the final training set (candidate used every 8th date; denser costs more). Then test the pickle against Numerai's limits (1 CPU, 4 GB, 10 minutes). A second model family is lower priority, since contribution is already positive.
 
 ## Phase 2: cheap improvements, in this order
 

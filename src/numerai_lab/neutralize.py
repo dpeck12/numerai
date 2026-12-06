@@ -1,4 +1,4 @@
-"""Partial neutralisation of predictions to Numerai's neutraliser matrix."""
+"""Partial neutralisation of predictions, to Numerai's neutraliser matrix or to features."""
 from __future__ import annotations
 
 import numpy as np
@@ -23,14 +23,22 @@ def load_neutralizers(dates) -> pd.DataFrame:
     return df[KEYS + cols]
 
 
+def _neutralize_one_date(pred: pd.Series, x: pd.DataFrame, proportion: float) -> np.ndarray:
+    """Rank and gaussianise `pred`, remove `proportion` of its projection onto `x`,
+    then rank to 0-1 again. `pred` and `x` share one date and one index."""
+    ranks = pred.rank(method="average")
+    gauss = pd.DataFrame({"p": norm.ppf((ranks.to_numpy() - 0.5) / len(pred))}, index=pred.index)
+    neut = neutralize(gauss, x.astype("float64"), proportion)["p"]
+    return neut.rank(pct=True).to_numpy()
+
+
 def neutralize_by_date(
     df: pd.DataFrame, pred: str, neutralizers: pd.DataFrame, proportion: float
 ) -> pd.Series:
     """Return `pred` with `proportion` of its exposure to the neutralisers removed.
 
-    Per date: rank and gaussianise, subtract the least-squares projection onto the
-    neutraliser columns (scaled by `proportion`), then rank to 0-1 again. Rows with
-    no neutraliser data get NaN. The result is aligned to `df.index`.
+    The neutralisers come from Numerai's neutraliser file, matched on ticker and date.
+    Rows with no neutraliser data get NaN. The result is aligned to `df.index`.
     """
     cols = [c for c in neutralizers.columns if c not in KEYS]
     m = df[KEYS + [pred]].reset_index().merge(neutralizers, on=KEYS, how="inner")
@@ -39,10 +47,23 @@ def neutralize_by_date(
     for _, g in m.groupby("date", sort=False):
         if len(g) < 2:
             continue
-        ranks = g[pred].rank(method="average")
-        gauss = pd.DataFrame(
-            {pred: norm.ppf((ranks.to_numpy() - 0.5) / len(g))}, index=g.index
-        )
-        neut = neutralize(gauss, g[cols].astype("float64"), proportion)[pred]
-        out.loc[g["index"].to_numpy()] = neut.rank(pct=True).to_numpy()
+        out.loc[g["index"].to_numpy()] = _neutralize_one_date(g[pred], g[cols], proportion)
+    return out
+
+
+def neutralize_to_features(
+    df: pd.DataFrame, pred: str, feature_cols: list[str], proportion: float
+) -> pd.Series:
+    """Same as `neutralize_by_date`, but the neutralisers are feature columns of `df` itself.
+
+    This needs nothing beyond the live features, so it can run inside an uploaded
+    `predict(live_features, live_benchmark_models)` function. A few factor features
+    have missing values (17 of the 1,039 in validation); they are filled with 2, the
+    middle bin and the value Numerai uses for missing data elsewhere.
+    """
+    out = pd.Series(np.nan, index=df.index, dtype="float64")
+    for _, g in df[["date", pred] + feature_cols].dropna(subset=[pred]).groupby("date", sort=False):
+        if len(g) < 2:
+            continue
+        out.loc[g.index] = _neutralize_one_date(g[pred], g[feature_cols].fillna(2), proportion)
     return out

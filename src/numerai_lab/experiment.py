@@ -63,6 +63,19 @@ def _score_block(df: pd.DataFrame, prefix: str, pred: str = "prediction") -> dic
     return row
 
 
+def parse_neutralize_spec(text: str) -> tuple[str, str | None, float]:
+    """'0.5' -> ('file', None, 0.5): neutralise to Numerai's neutraliser file.
+    'feat-medium:1' -> ('features', 'medium', 1.0): neutralise to the features in that set.
+    """
+    text = text.strip()
+    if text.startswith("feat-"):
+        name, _, prop = text[len("feat-"):].partition(":")
+        if name not in ("small", "medium", "all") or not prop:
+            raise ValueError(f"bad neutralize spec {text!r}; use feat-small|medium|all:<proportion>")
+        return "features", name, float(prop)
+    return "file", None, float(text)
+
+
 def rank_blend(preds: list[pd.Series], dates: pd.Series) -> pd.Series:
     """Rank each prediction within its date (0-1), then average the ranks."""
     ranked = [p.groupby(dates).rank(pct=True) for p in preds]
@@ -77,8 +90,11 @@ def run(cfg: Config, results_path: Path = RESULTS_PATH) -> list[dict]:
     feats = data.feature_set(cfg.features)
     train_targets = cfg.train_target.split(",")  # several targets: one model each, rank-averaged
     targets = sorted({"target", *train_targets})
+    specs = [parse_neutralize_spec(s) for s in str(cfg.neutralize).split(",")]
+    neut_feats = {s: data.feature_set(s) for kind, s, _ in specs if kind == "features"}
+    load_feats = sorted(set(feats).union(*neut_feats.values()))
     train = data.load_train(feats, targets, cfg.date_step)
-    val = data.load_validation(feats, ["target"], cfg.val_date_step)
+    val = data.load_validation(load_feats, ["target"], cfg.val_date_step)
 
     split = make_split(train["date"].unique(), val["date"].unique())
     val = val[val["date"].isin(set(split.dev_dates) | set(split.holdout_dates))].copy()
@@ -100,29 +116,36 @@ def run(cfg: Config, results_path: Path = RESULTS_PATH) -> list[dict]:
     val["prediction"] = rank_blend(parts, val["date"])
     val = val.merge(data.load_benchmark(), on=data.KEY_COLUMNS, how="left")
 
-    proportions = [float(p) for p in str(cfg.neutralize).split(",")]
     score_dates = set(split.dev_dates) | (set(split.holdout_dates) if cfg.final else set())
     neutralizers = None
-    if any(p > 0 for p in proportions):
+    if any(kind == "file" and p > 0 for kind, _, p in specs):
         from .neutralize import load_neutralizers
 
         neutralizers = load_neutralizers(score_dates)
     base_pred = val["prediction"].copy()
+    in_score = val["date"].isin(score_dates)
 
     rows = []
-    for p in proportions:
+    for spec_text, (kind, set_name, p) in zip(str(cfg.neutralize).split(","), specs):
         val["prediction"] = base_pred  # always start from the un-neutralised predictions
-        if p > 0:
+        if p > 0 and kind == "file":
             from .neutralize import neutralize_by_date
 
             val["prediction"] = neutralize_by_date(val, "prediction", neutralizers, p)
-            val["prediction"] = val["prediction"].where(val["date"].isin(score_dates))
+            val["prediction"] = val["prediction"].where(in_score)
+        elif p > 0:
+            from .neutralize import neutralize_to_features
+
+            # only the dates we score, so the hold-out is not even touched in dev runs
+            val["prediction"] = neutralize_to_features(
+                val[in_score], "prediction", neut_feats[set_name], p
+            ).reindex(val.index)
         dev = val[val["date"].isin(set(split.dev_dates))]
         row = {
             "time": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M"),
             "git_commit": _git_commit(),
             **asdict(cfg),
-            "neutralize": p,
+            "neutralize": spec_text.strip(),
             "train_rows": len(train),
             "n_features": len(feats),
             **_score_block(dev, ""),
