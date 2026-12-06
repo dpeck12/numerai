@@ -4,7 +4,7 @@ import pandas as pd
 import pytest
 
 from numerai_lab.data import thin_dates
-from numerai_lab.experiment import append_result
+from numerai_lab.experiment import append_result, rank_blend
 from numerai_lab.folds import make_split
 from numerai_lab.scoring import max_drawdown, per_date_contribution, per_date_corr, summarize
 
@@ -94,6 +94,24 @@ def test_max_drawdown_and_summary():
     assert out["mean"] == pytest.approx(0.05)
     assert out["sharpe"] == pytest.approx(0.05 / s.std(ddof=0))
     assert np.isnan(summarize(pd.Series(dtype=float))["mean"])
+
+
+# ---- blending ----
+
+def test_rank_blend_ranks_within_each_date_and_averages():
+    dates = pd.Series(["a", "a", "a", "b", "b", "b"])
+    p1 = pd.Series([1.0, 2.0, 3.0, 30.0, 20.0, 10.0])
+    p2 = pd.Series([3.0, 2.0, 1.0, 100.0, 200.0, 300.0])  # opposite on date a, reversed on b
+    out = rank_blend([p1, p2], dates)
+    assert list(out[:3]) == pytest.approx([2 / 3, 2 / 3, 2 / 3])  # ranks cancel on date a
+    assert rank_blend([p1], dates)[0] == pytest.approx(1 / 3)
+    assert out.between(0, 1).all()
+
+
+def test_rank_blend_is_unaffected_by_scale_of_each_model():
+    dates = pd.Series(["a"] * 5)
+    base = pd.Series([0.1, 0.5, 0.3, 0.9, 0.7])
+    assert rank_blend([base, base * 1000], dates).equals(rank_blend([base, base], dates))
 
 
 # ---- results log ----

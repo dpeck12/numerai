@@ -28,6 +28,7 @@ class Config:
     max_depth: int = 5
     colsample_bytree: float = 0.1
     seed: int = 1
+    n_seeds: int = 1  # models per target, seeds seed .. seed+n_seeds-1, rank-averaged
     neutralize: str = "0"  # proportions to neutralise by, comma separated, e.g. "0,0.25,0.5"
     final: bool = False  # also score the hold-out; use once, for a model you intend to ship
 
@@ -62,6 +63,12 @@ def _score_block(df: pd.DataFrame, prefix: str, pred: str = "prediction") -> dic
     return row
 
 
+def rank_blend(preds: list[pd.Series], dates: pd.Series) -> pd.Series:
+    """Rank each prediction within its date (0-1), then average the ranks."""
+    ranked = [p.groupby(dates).rank(pct=True) for p in preds]
+    return pd.concat(ranked, axis=1).mean(axis=1)
+
+
 def run(cfg: Config, results_path: Path = RESULTS_PATH) -> list[dict]:
     """Train, then log one row per neutralisation proportion in `cfg.neutralize`."""
     import lightgbm as lgb
@@ -77,20 +84,20 @@ def run(cfg: Config, results_path: Path = RESULTS_PATH) -> list[dict]:
     val = val[val["date"].isin(set(split.dev_dates) | set(split.holdout_dates))].copy()
     parts = []
     for t in train_targets:
-        model = lgb.LGBMRegressor(
-            n_estimators=cfg.n_estimators,
-            learning_rate=cfg.learning_rate,
-            max_depth=cfg.max_depth,
-            num_leaves=2**cfg.max_depth - 1,
-            colsample_bytree=cfg.colsample_bytree,
-            random_state=cfg.seed,
-            n_jobs=-1,
-            verbose=-1,
-        )
-        model.fit(train[feats], train[t])
-        pred = pd.Series(model.predict(val[feats]), index=val.index)
-        parts.append(pred.groupby(val["date"]).rank(pct=True))
-    val["prediction"] = pd.concat(parts, axis=1).mean(axis=1)
+        for k in range(cfg.n_seeds):  # seeds seed, seed+1, ...: same data, different trees
+            model = lgb.LGBMRegressor(
+                n_estimators=cfg.n_estimators,
+                learning_rate=cfg.learning_rate,
+                max_depth=cfg.max_depth,
+                num_leaves=2**cfg.max_depth - 1,
+                colsample_bytree=cfg.colsample_bytree,
+                random_state=cfg.seed + k,
+                n_jobs=-1,
+                verbose=-1,
+            )
+            model.fit(train[feats], train[t])
+            parts.append(pd.Series(model.predict(val[feats]), index=val.index))
+    val["prediction"] = rank_blend(parts, val["date"])
     val = val.merge(data.load_benchmark(), on=data.KEY_COLUMNS, how="left")
 
     proportions = [float(p) for p in str(cfg.neutralize).split(",")]

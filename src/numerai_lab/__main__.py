@@ -23,6 +23,7 @@ def main(argv: list[str] | None = None) -> None:
     r.add_argument("--max-depth", type=int, default=5)
     r.add_argument("--colsample-bytree", type=float, default=0.1)
     r.add_argument("--seed", type=int, default=1)
+    r.add_argument("--n-seeds", type=int, default=1, help="models per target (different seeds), rank-averaged")
     r.add_argument("--neutralize", default="0", help="proportions, comma separated, e.g. 0,0.25,0.5")
     r.add_argument("--final", action="store_true", help="also score the hold-out (use once)")
 
@@ -38,7 +39,7 @@ def main(argv: list[str] | None = None) -> None:
             date_step=a.date_step, val_date_step=a.val_date_step,
             n_estimators=a.n_estimators, learning_rate=a.learning_rate,
             max_depth=a.max_depth, colsample_bytree=a.colsample_bytree,
-            seed=a.seed, neutralize=a.neutralize, final=a.final,
+            seed=a.seed, n_seeds=a.n_seeds, neutralize=a.neutralize, final=a.final,
         )
         for row in run(cfg):
             keep = ("name", "train_target", "neutralize", "corr_mean", "corr_sharpe",

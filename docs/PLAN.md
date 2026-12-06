@@ -57,7 +57,21 @@ All runs: 100 `small` features, every 8th training date, 200 trees, scored on th
 
 CORR, Sharpe and contribution rise with the proportion on both models and contribution turns positive. Drawdown does not fall consistently (baseline up, blend A about flat). Cost is about 75 seconds per proportion on 71 dates. Still well below the benchmark (CORR 0.0373).
 
-**What to do next:** keep neutralisation (try 0.5 to 1.0) in every candidate; average several seeds per model to cut the noise; then steps 3 and 4. Only the final candidate gets scored on the hold-out.
+**3. Seed averaging: much less noise.** `--n-seeds 5` trains 5 models per target (seeds `seed` to `seed+4`, same data) and rank-averages them.
+
+| Run | CORR mean | Sharpe | Max drawdown | Contribution vs benchmark | Time |
+|---|---|---|---|---|---|
+| single seeds 1 to 5 | 0.0102, 0.0077, 0.0080, 0.0113, 0.0102 (mean 0.0095) | 0.83, 0.60, 0.67, 0.82, 0.78 (mean 0.74) | 0.035 to 0.098 | -0.0027 to 0.0000 | 19 s each |
+| 5-seed average, seeds 1 to 5 | 0.0105 | 0.83 | 0.064 | -0.0013 | 60 s |
+| 5-seed average, seeds 6 to 10 | 0.0103 | 0.82 | 0.062 | -0.0020 | 62 s |
+| blend A (`target` + `eleven_60`), 5 seeds | 0.0119 | 0.87 | 0.041 | -0.0019 | 116 s |
+| blend A, 5 seeds, neutralised 1.0 | **0.0151** | **0.98** | 0.057 | +0.0016 | 254 s |
+
+The spread across single seeds is 0.0036 CORR; two independent 5-seed averages differ by 0.0002 (only two averages, so tentative). Averaging also lifts the result a little above the single-seed mean (0.0105 vs 0.0095). Max drawdown is not improved (about 0.06, the same as the single-seed average). With the noise down, blend A's 5-seed score (0.0119) sits above the plain 5-seed average (about 0.0104), so adding `target_eleven_60` may help by roughly 0.0015, but that is one comparison, not proof. Neutralising adds about another 0.003.
+
+Best so far on the dev dates: blend A, 5 seeds, neutralised 1.0, CORR 0.0151, Sharpe 0.98, contribution +0.0016. The benchmark is still more than twice as good (0.0373), so the gap is mostly model capacity and data, which steps 3 and 4 below address.
+
+**What to do next:** keep neutralisation and 5 seeds in every candidate; then model size (more features and data, since training on every 8th date and 100 features is the likely limit) and one different model family. Only the final candidate gets scored on the hold-out.
 
 ## Phase 2: cheap improvements, in this order
 

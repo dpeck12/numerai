@@ -20,6 +20,7 @@ Experiments for the [Numerai](https://numer.ai) Classic tournament (account `dtp
 python run.py reference                       # score Numerai's benchmark on the dev dates
 python run.py run --name my-try --features small --date-step 8 --n-estimators 200
 python run.py run --name blend --train-target target,target_eleven_60   # one model per target, rank-averaged
+python run.py run --name avg --n-seeds 5              # 5 models per target with different seeds, rank-averaged
 python run.py run --name neut --neutralize 0,0.5,1    # one row per neutralisation proportion (about 75 s each)
 python run.py results                         # print the log
 python -m pytest                              # tests
