@@ -14,7 +14,18 @@ Written 6 Dec 2026. Facts about Numerai come from its docs (docs.numer.ai) and t
 - One experiment: 5 minutes of CPU or less, under 4 GB RAM. Use `small` or `medium` features and every 4th to 16th date while exploring; run the final model on every 2nd or all dates once.
 - No GPU, no large neural nets, no hyperparameter searches beyond a handful of runs.
 
-## Phase 1: reproducible harness (1 session)
+## Phase 1: reproducible harness (done 6 Dec 2026)
+
+Built in `src/numerai_lab/`, run with `run.py` (see README). First results on 71 dev dates (2019-04 to 2024-11, every 4th week), logged in `results/experiments.csv`:
+
+| Model | CORR mean | Sharpe | Max drawdown | Contribution vs benchmark |
+|---|---|---|---|---|
+| `ref:lgbm_jupiter_60` (Numerai benchmark) | 0.0373 | 1.92 | 0.00 | n/a |
+| `baseline-small-lgbm` (100 features, 8x thinned train, 200 trees, 19 s) | 0.0102 | 0.83 | 0.035 | -0.0011 |
+
+So the bar to beat is well above the baseline. The benchmark's own scores look strong (every dev date positive); we have not checked how it was trained, so treat it as a ceiling to approach, not a fair like-for-like target. `validation_example_preds` is identical to the benchmark file.
+
+Original plan for this phase:
 
 - Move the notebook logic into `src/` functions: load data, make folds, train, score per date (CORR and benchmark contribution with `numerai-tools`), append one row per experiment to `results/experiments.csv` (config, mean, Sharpe, max drawdown, seconds).
 - Validation rule: train on dates up to a cutoff, drop 90 days after it (60-day target), score the rest. Hold out the last 2 years untouched until a model is final, so we do not tune to them.

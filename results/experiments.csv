@@ -1,0 +1,3 @@
+time,git_commit,name,val_date_step,corr_mean,corr_std,corr_sharpe,corr_max_drawdown,corr_dates,features,train_target,date_step,n_estimators,learning_rate,max_depth,colsample_bytree,seed,final,train_rows,n_features,bmc_mean,bmc_std,bmc_sharpe,bmc_max_drawdown,bmc_dates,seconds
+2026-12-06 17:51,6476743,ref:lgbm_jupiter_60,4,0.03731266379951582,0.019473417886035092,1.9160819131947928,0.0,71,,,,,,,,,,,,,,,,,
+2026-12-06 17:51,6476743,baseline-small-lgbm,4,0.010194767431855462,0.012269920608826536,0.8308747673983902,0.03508177557925085,71,small,target,8.0,200.0,0.02,5.0,0.1,1.0,False,543369.0,100.0,-0.001133414986398596,0.011125825915097831,-0.10187243581265666,0.15572381754648665,71.0,19.2

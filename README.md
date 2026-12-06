@@ -7,8 +7,27 @@ Experiments for the [Numerai](https://numer.ai) Classic tournament (account `dtp
 | File | What it is |
 |---|---|
 | `hello_numerai.ipynb` | Numerai's "Hello Numerai" starter, ported to the `v6.0` dataset (`numerai_ticker` and `date` instead of `id` and `era`, LightGBM, 90 day embargo). Ran end to end on 6 Dec 2026 with the quick settings below. |
-| `requirements.txt` | Package versions tested on Python 3.12. |
+| `requirements.txt` | Package versions tested on Python 3.12 (includes `pytest`). |
 | `docs/PLAN.md` | Plan for low-compute model improvements. |
+| `src/numerai_lab/`, `run.py` | Experiment harness (Phase 1): data loading, time split, scoring, results log. |
+| `tests/` | Offline tests for the harness (synthetic data, no downloads). |
+| `results/experiments.csv` | One row per experiment run. |
+
+## Experiment harness
+
+```
+python run.py reference                       # score Numerai's benchmark on the dev dates
+python run.py run --name my-try --features small --date-step 8 --n-estimators 200
+python run.py results                         # print the log
+python -m pytest                              # tests
+```
+
+Set `NUMERAI_DATA_DIR` to a folder that holds (or will hold) `v6.0/` so the 3.6 GB of data is downloaded once and not into the repo.
+
+Rules built in:
+- Train on the train file only. Validation dates within 90 days of the last train date are dropped (60 day target).
+- The last 730 days of validation are a **hold-out**: normal runs never score them. `--final` scores them too, so use it once for a model you intend to ship.
+- Scores are per date: CORR, plus contribution against the `lgbm_jupiter_60` benchmark. Each run logs mean, std, Sharpe, max drawdown, date count, seconds and the git commit.
 
 ## Run it
 
