@@ -71,7 +71,34 @@ The spread across single seeds is 0.0036 CORR; two independent 5-seed averages d
 
 Best so far on the dev dates: blend A, 5 seeds, neutralised 1.0, CORR 0.0151, Sharpe 0.98, contribution +0.0016. The benchmark is still more than twice as good (0.0373), so the gap is mostly model capacity and data, which steps 3 and 4 below address.
 
-**What to do next:** keep neutralisation and 5 seeds in every candidate; then model size (more features and data, since training on every 8th date and 100 features is the likely limit) and one different model family. Only the final candidate gets scored on the hold-out.
+**4. Model size: features matter most.** Every run averages 3 seeds, trains on `target`, and is scored on the same 71 dev dates without neutralisation unless stated. "Every Nth" is the training date step.
+
+| Features | Train dates | Trees | CORR mean | Sharpe | Max drawdown | Contribution vs benchmark | Seconds (3 models) |
+|---|---|---|---|---|---|---|---|
+| small (100) | every 8th | 200 | 0.0093 | 0.76 | 0.065 | -0.0021 | 32 |
+| small | every 8th | 200, depth 7 | 0.0099 | 0.71 | 0.092 | -0.0025 | 58 |
+| small | every 8th | 600 | 0.0113 | 0.92 | 0.065 | -0.0025 | 91 |
+| small | every 4th | 200 | 0.0108 | 0.91 | 0.050 | -0.0017 | 59 |
+| small | every 2nd | 200 | 0.0115 | 0.97 | 0.057 | -0.0014 | 88 |
+| medium (350) | every 8th | 200 | 0.0171 | 1.05 | 0.066 | -0.0007 | 88 |
+| medium | every 8th | 600 | 0.0229 | 1.38 | 0.055 | +0.0004 | 200 |
+| medium | every 2nd | 200 | 0.0206 | 1.23 | 0.056 | +0.0006 | 232 |
+| medium | every 4th | 600 | 0.0259 | 1.60 | 0.038 | +0.0018 | 343 |
+| all (1,039) | every 8th | 200 | 0.0250 | 1.31 | 0.034 | +0.0027 | 316 |
+| **all** | **every 8th** | **600** | **0.0304** | **1.68** | **0.012** | **+0.0040** | 459 |
+| all, neutralised 1.0 | every 8th | 600 | **0.0350** | 1.67 | 0.014 | **+0.0105** | 567 |
+
+- **Features:** at 8th-date and 200 trees, CORR goes 0.0093 (small), 0.0171 (medium), 0.0250 (all).
+- **Trees:** 200 to 600 adds about 22% (small), 34% (medium) and 22% (all). Depth 7 does not help.
+- **Training dates:** every 8th to every 2nd or 4th adds roughly 16 to 24%, for 2 to 4 times the cost.
+- **Neutralisation** still helps on the best model: CORR 0.0304 to 0.0350 and contribution 0.0040 to 0.0105, Sharpe unchanged, drawdown barely up.
+- **Best so far:** `all` features, every 8th date, 600 trees, 3 seeds, neutralised 1.0. CORR 0.0350 against the benchmark's 0.0373 (Sharpe 1.67 vs 1.92). About 9 minutes for the 3 models plus neutralisation on one laptop CPU.
+- **Caveat:** about 20 configurations were tried on the same 71 dev dates, so these numbers are somewhat optimistic. The 60-day target also overlaps heavily from week to week, so 71 dates is fewer independent samples than it looks. The hold-out (last 730 days) has not been touched.
+- **Not tried yet:** `all` with denser dates, more than 600 trees, a lower learning rate. They would cost 2 to 4 times more.
+
+**Shipping constraint to resolve in Phase 3.** A Classic model upload runs `predict(live_features, live_benchmark_models)` and does not receive Numerai's neutraliser file, so neutralising to the 300 neutraliser columns inside the pickle is not possible as it stands. Options: (a) feature-neutralise inside `predict` using `live_features` (we would need to confirm it recovers most of the gain), or (b) generate predictions on our own machine with `live_neutralizer.parquet` and submit them with `numerapi` (needs API keys, repeated each round). Signals only takes uploaded prediction files anyway, so (b) already applies there.
+
+**What to do next:** pick the candidate (above), score it once on the hold-out with `--final`, then Phase 3 packaging. A second model family (step 4 of the original plan) is now lower priority, since contribution is already positive.
 
 ## Phase 2: cheap improvements, in this order
 
