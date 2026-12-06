@@ -1,0 +1,15 @@
+# Tested on Python 3.12 (Windows), December 2026.
+# For model uploads, Numerai unpickles your function on its own runtime: check
+# docs.numer.ai/numerai-tournament/submissions for the Python and cloudpickle
+# versions it expects and match them when you build the .pkl.
+numerapi==3.1.1
+numerai-tools==0.7.2
+pandas==3.1.2
+numpy==2.5.5
+pyarrow==26.0.1
+scipy==1.18.1
+scikit-learn==1.9.1
+lightgbm==4.7.0
+xgboost==3.4.1
+matplotlib==3.11.2
+cloudpickle==3.1.3

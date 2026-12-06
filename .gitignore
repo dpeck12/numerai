@@ -1,0 +1,14 @@
+# Numerai data downloads (multi-GB) and model files
+v*.*/
+*.parquet
+*.pkl
+
+# Python / Jupyter
+.venv/
+venv/
+__pycache__/
+.ipynb_checkpoints/
+
+# Secrets
+.env
+*.key
