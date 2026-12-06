@@ -1,6 +1,7 @@
 """Run one experiment: train, score on dev validation dates, log one row."""
 from __future__ import annotations
 
+import os
 import subprocess
 import time
 from dataclasses import asdict, dataclass
@@ -10,7 +11,7 @@ from pathlib import Path
 import pandas as pd
 
 from . import data
-from .folds import make_split
+from .folds import HOLDOUT_DAYS, make_split
 from .scoring import per_date_contribution, per_date_corr, summarize
 
 RESULTS_PATH = Path("results") / "experiments.csv"
@@ -29,7 +30,12 @@ class Config:
     colsample_bytree: float = 0.1
     seed: int = 1
     n_seeds: int = 1  # models per target, seeds seed .. seed+n_seeds-1, rank-averaged
-    neutralize: str = "0"  # proportions to neutralise by, comma separated, e.g. "0,0.25,0.5"
+    neutralize: str = "0"  # comma separated: 0.5 = to Numerai's file, feat-medium:1 = to features
+    extra_models: str = ""  # other model families blended in: "ridge"
+    extra_weight: str = "0"  # comma separated weights of the extra models in the blend, e.g. "0,0.2,0.4"
+    ridge_alpha: float = 1e5
+    extra_val_until: str = ""  # also train on validation rows up to this date (YYYY-MM-DD)
+    score_after: str = ""  # only score dev dates after this date (YYYY-MM-DD)
     final: bool = False  # also score the hold-out; use once, for a model you intend to ship
 
 
@@ -82,8 +88,13 @@ def rank_blend(preds: list[pd.Series], dates: pd.Series) -> pd.Series:
     return pd.concat(ranked, axis=1).mean(axis=1)
 
 
+def weighted_blend(main: pd.Series, extra: pd.Series, weight: float) -> pd.Series:
+    """(1 - weight) * main + weight * extra; both are already ranks in 0-1."""
+    return main if weight == 0 else (1 - weight) * main + weight * extra
+
+
 def run(cfg: Config, results_path: Path = RESULTS_PATH) -> list[dict]:
-    """Train, then log one row per neutralisation proportion in `cfg.neutralize`."""
+    """Train, then log one row per (extra-model weight, neutralisation spec)."""
     import lightgbm as lgb
 
     start = time.time()
@@ -93,11 +104,30 @@ def run(cfg: Config, results_path: Path = RESULTS_PATH) -> list[dict]:
     specs = [parse_neutralize_spec(s) for s in str(cfg.neutralize).split(",")]
     neut_feats = {s: data.feature_set(s) for kind, s, _ in specs if kind == "features"}
     load_feats = sorted(set(feats).union(*neut_feats.values()))
+    extras = [e for e in cfg.extra_models.split(",") if e]
+    weights = [float(w) for w in str(cfg.extra_weight).split(",")]
+    if extras != [] and extras != ["ridge"]:
+        raise ValueError(f"unknown extra model in {cfg.extra_models!r}; only 'ridge' exists")
+    if not extras and any(w > 0 for w in weights):
+        raise ValueError("extra_weight above 0 needs --extra-models")
+
     train = data.load_train(feats, targets, cfg.date_step)
     val = data.load_validation(load_feats, ["target"], cfg.val_date_step)
+    if cfg.extra_val_until:  # train on the early validation years too (never on the hold-out)
+        holdout_start = pd.to_datetime(val["date"]).max() - pd.Timedelta(days=HOLDOUT_DAYS)
+        if pd.Timestamp(cfg.extra_val_until) >= holdout_start:
+            raise ValueError(
+                f"extra_val_until {cfg.extra_val_until} reaches the hold-out, which starts after "
+                f"{holdout_start:%Y-%m-%d}"
+            )
+        extra_rows = data.load_validation(feats, targets, cfg.date_step)
+        extra_rows = extra_rows[extra_rows["date"] <= cfg.extra_val_until]
+        train = pd.concat([train, extra_rows], ignore_index=True)
 
     split = make_split(train["date"].unique(), val["date"].unique())
-    val = val[val["date"].isin(set(split.dev_dates) | set(split.holdout_dates))].copy()
+    dev_dates = [d for d in split.dev_dates if d > cfg.score_after] if cfg.score_after else split.dev_dates
+    val = val[val["date"].isin(set(dev_dates) | set(split.holdout_dates))].copy()
+
     parts = []
     for t in train_targets:
         for k in range(cfg.n_seeds):  # seeds seed, seed+1, ...: same data, different trees
@@ -108,54 +138,65 @@ def run(cfg: Config, results_path: Path = RESULTS_PATH) -> list[dict]:
                 num_leaves=2**cfg.max_depth - 1,
                 colsample_bytree=cfg.colsample_bytree,
                 random_state=cfg.seed + k,
-                n_jobs=-1,
+                n_jobs=int(os.environ.get("NUMERAI_THREADS", "-1")),
                 verbose=-1,
             )
             model.fit(train[feats], train[t])
             parts.append(pd.Series(model.predict(val[feats]), index=val.index))
-    val["prediction"] = rank_blend(parts, val["date"])
+    # Keep the model outputs as columns of `val`: the merge below gives `val` a new row
+    # index, so a separate Series indexed by the old one would line up with the wrong rows.
+    val["_main"] = rank_blend(parts, val["date"])
+    if "ridge" in extras:
+        from .models import ChunkedRidge
+
+        ridge = ChunkedRidge(alpha=cfg.ridge_alpha).fit(train[feats], train["target"])
+        val["_extra"] = rank_blend([pd.Series(ridge.predict(val[feats]), index=val.index)], val["date"])
+
     val = val.merge(data.load_benchmark(), on=data.KEY_COLUMNS, how="left")
 
-    score_dates = set(split.dev_dates) | (set(split.holdout_dates) if cfg.final else set())
+    score_dates = set(dev_dates) | (set(split.holdout_dates) if cfg.final else set())
     neutralizers = None
     if any(kind == "file" and p > 0 for kind, _, p in specs):
         from .neutralize import load_neutralizers
 
         neutralizers = load_neutralizers(score_dates)
-    base_pred = val["prediction"].copy()
     in_score = val["date"].isin(score_dates)
 
     rows = []
-    for spec_text, (kind, set_name, p) in zip(str(cfg.neutralize).split(","), specs):
-        val["prediction"] = base_pred  # always start from the un-neutralised predictions
-        if p > 0 and kind == "file":
-            from .neutralize import neutralize_by_date
+    for w in weights:
+        base_pred = weighted_blend(val["_main"], val["_extra"] if "_extra" in val else None, w)
+        for spec_text, (kind, set_name, p) in zip(str(cfg.neutralize).split(","), specs):
+            val["prediction"] = base_pred  # always start from the un-neutralised predictions
+            if p > 0 and kind == "file":
+                from .neutralize import neutralize_by_date
 
-            val["prediction"] = neutralize_by_date(val, "prediction", neutralizers, p)
-            val["prediction"] = val["prediction"].where(in_score)
-        elif p > 0:
-            from .neutralize import neutralize_to_features
+                val["prediction"] = neutralize_by_date(val, "prediction", neutralizers, p)
+                val["prediction"] = val["prediction"].where(in_score)
+            elif p > 0:
+                from .neutralize import neutralize_to_features
 
-            # only the dates we score, so the hold-out is not even touched in dev runs
-            val["prediction"] = neutralize_to_features(
-                val[in_score], "prediction", neut_feats[set_name], p
-            ).reindex(val.index)
-        dev = val[val["date"].isin(set(split.dev_dates))]
-        row = {
-            "time": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M"),
-            "git_commit": _git_commit(),
-            **asdict(cfg),
-            "neutralize": spec_text.strip(),
-            "train_rows": len(train),
-            "n_features": len(feats),
-            **_score_block(dev, ""),
-        }
-        if cfg.final:
-            hold = val[val["date"].isin(set(split.holdout_dates))]
-            row.update(_score_block(hold, "holdout_"))
-        row["seconds"] = round(time.time() - start, 1)
-        append_result(row, results_path)
-        rows.append(row)
+                # only the dates we score, so the hold-out is not even touched in dev runs
+                val["prediction"] = neutralize_to_features(
+                    val[in_score], "prediction", neut_feats[set_name], p
+                ).reindex(val.index)
+            dev = val[val["date"].isin(set(dev_dates))]
+            row = {
+                "time": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M"),
+                "git_commit": _git_commit(),
+                **asdict(cfg),
+                "neutralize": spec_text.strip(),
+                "extra_weight": w,
+                "train_rows": len(train),
+                "n_features": len(feats),
+                "first_dev_date": min(dev_dates),
+                **_score_block(dev, ""),
+            }
+            if cfg.final:
+                hold = val[val["date"].isin(set(split.holdout_dates))]
+                row.update(_score_block(hold, "holdout_"))
+            row["seconds"] = round(time.time() - start, 1)
+            append_result(row, results_path)
+            rows.append(row)
     return rows
 
 

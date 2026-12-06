@@ -168,6 +168,18 @@ Training on every 4th date instead of every 8th added about +0.0022 CORR (7%), l
 
 **What to do next:** upload `classic_v1.pkl`, then judge it on 8 to 12 live rounds. Later options: add the validation years to training, and a second model family for diversity.
 
+## Harness additions for the next two experiments (6 Dec 2026)
+
+Added a second model family and a way to train on early validation years. Results are not in yet.
+
+- `ChunkedRidge` (`models.py`): ridge regression from chunked normal equations, pure numpy, matches scikit-learn `Ridge` exactly (tested). `--extra-models ridge --extra-weight 0,0.2,...` rank-blends it with the LightGBM models.
+- `--extra-val-until DATE`: also train on validation rows up to DATE. The 90-day embargo applies after it, and `--score-after` lets a train-only baseline be scored on the same dates. It refuses any date that reaches the 730-day hold-out.
+- `NUMERAI_THREADS` limits LightGBM threads (default: all cores).
+
+**A bug caught before any result was kept.** The first batch scored about 0.001 CORR where about 0.03 was expected. After the benchmark merge the table had a new row index, and model outputs held as separate Series lined up with the wrong rows. Fix: predictions stay as columns of the same table. Those 13 rows were removed from `results/experiments.csv` (65 rows, all earlier results, untouched). `tests/test_run_end_to_end.py` runs `run()` on shuffled synthetic data and checks scores are not scrambled. I have not confirmed that this test fails on the old code.
+
+**A second flaw fixed:** the hold-out guard only looked at dates after the embargo, so training data reaching into the hold-out could have passed. It now checks the hold-out start directly.
+
 ## Phase 2: cheap improvements, in this order
 
 1. **Targets.** Train the same small LightGBM on several of the 24 targets (for example `target_jupiter_60`, `target_factor_neutral_60`, `target_factor_feat_neutral_60`, `target_camille_60`, `target_sydney_60`) and score each against `target`. Average the ranks of the best few. Costs one training per target.
