@@ -180,6 +180,34 @@ Added a second model family and a way to train on early validation years. Result
 
 **A second flaw fixed:** the hold-out guard only looked at dates after the embargo, so training data reaching into the hold-out could have passed. It now checks the hold-out start directly.
 
+### Results (7 Dec 2026): neither helps, `classic_v1` stays
+
+Setup: `all` features, every 8th train date, 600 trees, 3 seeds, 71 dev dates from 2019-03-29. Weight 0 reproduces the earlier 0.0304 / 0.0308, which confirms the fix.
+
+**Ridge blend** (neutralised to `medium` at 1.0 unless stated):
+
+| Ridge weight | CORR, no neutralising | CORR Sharpe | CORR, neutralised | CORR Sharpe | Contribution, neutralised |
+|---|---|---|---|---|---|
+| 0 | 0.0304 | 1.68 | 0.0308 | 2.15 | +0.0111 |
+| 0.1 | 0.0295 | 1.58 | 0.0306 | 2.06 | +0.0111 |
+| 0.2 | 0.0286 | 1.52 | 0.0301 | 1.99 | +0.0109 |
+| 0.35 | 0.0271 | 1.44 | 0.0288 | 1.85 | +0.0105 |
+| 0.5 | 0.0255 | 1.35 | 0.0266 | 1.65 | +0.0097 |
+| 1 (ridge only) | 0.0170 | 0.97 | 0.0105 | 0.65 | +0.0040 |
+
+Every ridge weight lowers CORR and Sharpe. Ridge alone is far weaker (0.017). A linear model adds no useful diversity here.
+
+**Validation years in training** (neutralised, scored on 2021-10-08 onward, the same dates for both):
+
+| Model | CORR | CORR Sharpe | Contribution |
+|---|---|---|---|
+| A: train only (to 2018) | 0.0306 | 2.33 | +0.0112 |
+| B: train plus validation to 2021-06 | 0.0295 | 1.87 | +0.0100 |
+
+B is slightly worse on these dates, a small difference on a short window and not clearly meaningful. There is no evidence that adding 2019 to mid-2021 helps. Not adopted.
+
+Caveat: the `seconds` column in these rows is not a clean run time (the laptop was running at low priority with 2 threads).
+
 ## Phase 2: cheap improvements, in this order
 
 1. **Targets.** Train the same small LightGBM on several of the 24 targets (for example `target_jupiter_60`, `target_factor_neutral_60`, `target_factor_feat_neutral_60`, `target_camille_60`, `target_sydney_60`) and score each against `target`. Average the ranks of the best few. Costs one training per target.
