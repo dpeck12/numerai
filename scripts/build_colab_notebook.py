@@ -61,7 +61,7 @@ def sh(cmd, env=None, show=True):
     print(out[-6000:])
     if p.returncode:
         raise RuntimeError(f"command failed with exit code {p.returncode}")
-    return out
+    return None  # output is already printed; returning it would echo it twice in a notebook cell
 
 PY = f'"{sys.executable}"'
 print("Python", sys.version.split()[0])
