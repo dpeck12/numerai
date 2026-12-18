@@ -14,6 +14,8 @@ Experiments for the [Numerai](https://numer.ai) Classic tournament (account `dtp
 | `tests/` | Offline tests for the harness and the upload pickle (synthetic data, no downloads). |
 | `build_upload.py`, `requirements-upload.txt` | Trains the shipping model and builds the upload pickle, in an environment that matches Numerai's Python 3.12 runtime. |
 | `scripts/run_numerai_predict.py` | Runs Numerai's own `predict.py` on a pickle; reports time, memory and output checks. |
+| `scripts/make_signals_file.py` | Turns a Classic upload pickle into a checked Numerai Signals CSV (never uploads). |
+| `docs/LINEUP.md`, `notebooks/` | The model lineup with a pass rule per experiment, and one Colab notebook per experiment (built by `scripts/build_colab_notebook.py`). |
 | `scripts/score_pickle.py` | Scores a built pickle on the dev validation dates (never the hold-out). |
 | `models/` | `classic_v1.json` records how the pickle was built. The `.pkl` itself is git-ignored. |
 | `results/experiments.csv` | One row per experiment run. |
@@ -26,6 +28,7 @@ python run.py run --name my-try --features small --date-step 8 --n-estimators 20
 python run.py run --name blend --train-target target,target_eleven_60   # one model per target, rank-averaged
 python run.py run --name avg --n-seeds 5              # 5 models per target with different seeds, rank-averaged
 python run.py run --name neut --neutralize 0,0.5,1    # one row per neutralisation proportion (about 75 s each)
+python run.py run --name cb --extra-models catboost --extra-weight 0,0.3,0.5 --cb-features medium   # blend a CatBoost in
 python run.py results                         # print the log
 python -m pytest                              # tests
 ```
