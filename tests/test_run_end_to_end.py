@@ -104,3 +104,23 @@ def test_validation_years_cannot_reach_the_holdout(fake_data, tmp_path):
 def test_extra_weight_without_extra_models_is_rejected(fake_data, tmp_path):
     with pytest.raises(ValueError, match="extra-models"):
         run(base_cfg(extra_weight="0.5"), tmp_path / "d.csv")
+
+
+def test_catboost_blend_weights_keep_alignment(fake_data, tmp_path):
+    cfg = base_cfg(extra_models="catboost", extra_weight="0,0.5,1", cb_iterations=60, cb_depth=4, cb_rsm=1.0)
+    rows = run(cfg, tmp_path / "r.csv")
+    assert [r["extra_weight"] for r in rows] == [0.0, 0.5, 1.0]
+    assert all(r["corr_mean"] > 0.15 for r in rows)  # trees alone, a blend, and catboost alone
+
+
+def test_catboost_can_use_its_own_feature_set(fake_data, tmp_path, monkeypatch):
+    sets = {"small": FEATS[:3], "medium": FEATS[:5], "all": FEATS}
+    monkeypatch.setattr(data, "feature_set", lambda name: list(sets[name]))
+    cfg = base_cfg(features="small", extra_models="catboost", extra_weight="0.5", cb_features="all",
+                   cb_iterations=40, cb_depth=3, cb_rsm=1.0)
+    assert run(cfg, tmp_path / "r.csv")[0]["corr_mean"] > 0.1
+
+
+def test_unknown_extra_model_is_rejected(fake_data, tmp_path):
+    with pytest.raises(ValueError, match="catboost"):
+        run(base_cfg(extra_models="xgboost", extra_weight="0.5"), tmp_path / "r.csv")

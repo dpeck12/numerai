@@ -31,9 +31,14 @@ class Config:
     seed: int = 1
     n_seeds: int = 1  # models per target, seeds seed .. seed+n_seeds-1, rank-averaged
     neutralize: str = "0"  # comma separated: 0.5 = to Numerai's file, feat-medium:1 = to features
-    extra_models: str = ""  # other model families blended in: "ridge"
+    extra_models: str = ""  # other model family blended in: "ridge" or "catboost" (one at a time)
     extra_weight: str = "0"  # comma separated weights of the extra models in the blend, e.g. "0,0.2,0.4"
     ridge_alpha: float = 1e5
+    cb_features: str = ""  # feature set for the CatBoost model (small, medium, all); empty = same as `features`
+    cb_iterations: int = 500
+    cb_depth: int = 6
+    cb_learning_rate: float = 0.05
+    cb_rsm: float = 0.1  # share of features CatBoost samples per split (like colsample)
     extra_val_until: str = ""  # also train on validation rows up to this date (YYYY-MM-DD)
     score_after: str = ""  # only score dev dates after this date (YYYY-MM-DD)
     final: bool = False  # also score the hold-out; use once, for a model you intend to ship
@@ -103,15 +108,18 @@ def run(cfg: Config, results_path: Path = RESULTS_PATH) -> list[dict]:
     targets = sorted({"target", *train_targets})
     specs = [parse_neutralize_spec(s) for s in str(cfg.neutralize).split(",")]
     neut_feats = {s: data.feature_set(s) for kind, s, _ in specs if kind == "features"}
-    load_feats = sorted(set(feats).union(*neut_feats.values()))
     extras = [e for e in cfg.extra_models.split(",") if e]
     weights = [float(w) for w in str(cfg.extra_weight).split(",")]
-    if extras != [] and extras != ["ridge"]:
-        raise ValueError(f"unknown extra model in {cfg.extra_models!r}; only 'ridge' exists")
+    if extras not in ([], ["ridge"], ["catboost"]):
+        raise ValueError(f"unknown extra model in {cfg.extra_models!r}; use one of: ridge, catboost")
     if not extras and any(w > 0 for w in weights):
         raise ValueError("extra_weight above 0 needs --extra-models")
 
-    train = data.load_train(feats, targets, cfg.date_step)
+    cb_feats = data.feature_set(cfg.cb_features or cfg.features) if "catboost" in extras else []
+    train_feats = sorted(set(feats) | set(cb_feats))  # columns to load for training
+    load_feats = sorted(set(train_feats).union(*neut_feats.values()))
+
+    train = data.load_train(train_feats, targets, cfg.date_step)
     val = data.load_validation(load_feats, ["target"], cfg.val_date_step)
     if cfg.extra_val_until:  # train on the early validation years too (never on the hold-out)
         holdout_start = pd.to_datetime(val["date"]).max() - pd.Timedelta(days=HOLDOUT_DAYS)
@@ -120,7 +128,7 @@ def run(cfg: Config, results_path: Path = RESULTS_PATH) -> list[dict]:
                 f"extra_val_until {cfg.extra_val_until} reaches the hold-out, which starts after "
                 f"{holdout_start:%Y-%m-%d}"
             )
-        extra_rows = data.load_validation(feats, targets, cfg.date_step)
+        extra_rows = data.load_validation(train_feats, targets, cfg.date_step)
         extra_rows = extra_rows[extra_rows["date"] <= cfg.extra_val_until]
         train = pd.concat([train, extra_rows], ignore_index=True)
 
@@ -151,6 +159,17 @@ def run(cfg: Config, results_path: Path = RESULTS_PATH) -> list[dict]:
 
         ridge = ChunkedRidge(alpha=cfg.ridge_alpha).fit(train[feats], train["target"])
         val["_extra"] = rank_blend([pd.Series(ridge.predict(val[feats]), index=val.index)], val["date"])
+
+    if "catboost" in extras:
+        from catboost import CatBoostRegressor
+
+        cb = CatBoostRegressor(
+            iterations=cfg.cb_iterations, depth=cfg.cb_depth, learning_rate=cfg.cb_learning_rate,
+            rsm=cfg.cb_rsm, random_seed=cfg.seed, thread_count=int(os.environ.get("NUMERAI_THREADS", "-1")),
+            verbose=0, allow_writing_files=False,
+        )
+        cb.fit(train[cb_feats], train["target"])
+        val["_extra"] = rank_blend([pd.Series(cb.predict(val[cb_feats]), index=val.index)], val["date"])
 
     val = val.merge(data.load_benchmark(), on=data.KEY_COLUMNS, how="left")
 
