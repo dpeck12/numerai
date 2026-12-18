@@ -28,6 +28,19 @@ Both pay far more per unit of NMMC than NCORR, so what a model adds beyond the M
 ## What is in the repo
 
 - `src/numerai_lab/signals.py`: `to_signals_submission` (rank predictions into (0, 1), drop NaN) and `check_submission` (the rules above). Tested offline in `tests/test_signals.py`.
+- `scripts/make_signals_file.py` (added 18 Dec 2026): runs a Classic upload pickle on the Signals live file and writes the checked `numerai_ticker,signal` CSV. It never uploads. Tested offline with a fake pickled `predict`.
+
+## Plan (18 Dec 2026)
+
+Signals is not worth a slot of its own yet. The lineup models are unproven (the first resolved Classic rounds land from 12 Mar 2027), and Signals would score the same predictions on a different payout (`0.5 x NCORR + 2 x NMMC`), so there is nothing to learn from it that Classic does not already show. The cheap, honest path:
+
+1. **Now:** nothing to do. The tooling above is built and tested.
+2. **When a lineup model passes its dev rule and is uploaded to Classic:** build the Signals file from the same pickle with `scripts/make_signals_file.py`, in the environment the pickle was built in. Inspect the CSV by eye (row count, signal range).
+3. **Needs you, once:** create a Signals model slot on numer.ai and an API key with upload permission. Give the key to the shell as environment variables (`NUMERAI_PUBLIC_ID`, `NUMERAI_SECRET_KEY`), never in a file we commit and never pasted into a chat. I will not look for or handle keys.
+4. **Upload by hand the first time** (one `SignalsAPI(...).upload_predictions(...)` call, or the website upload box), then check the submission shows as valid on numer.ai before automating anything.
+5. **Judge** after 8 to 12 resolved rounds, like Classic. Unstaked Signals models are scored but carry no Meta Model weight, same as Classic.
+
+What I have not verified against a real upload: the exact column names Signals accepts (the docs say a ticker column plus `signal`; the tests use `numerai_ticker`), and whether a hosted Signals pickle is now offered. Check the upload page before the first upload and adjust `signals.py` if the names differ.
 
 ## Next steps
 
